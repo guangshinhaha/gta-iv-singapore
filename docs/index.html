@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTA IV Singapore — a Mac open-world homage</title>
+<meta name="description" content="A native macOS open-world game set in a neon Lion City: Marina Bay Sands, the Merlion, Supertrees, taxi fares, ERP gantries and police chases.">
+<style>
+:root{--bg:#07060f;--ink:#f4f1ff;--mute:#a49fc2;--pink:#ff3d8b;--amber:#ffb347;--cyan:#3de6ff;--card:#110f22;--line:#2a2548}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;overflow-x:hidden}
+a{color:inherit}
+.wrap{max-width:1100px;margin:0 auto;padding:0 20px}
+/* hero */
+.hero{position:relative;min-height:92vh;display:grid;place-items:center;text-align:center;isolation:isolate;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0;background:url(img/hero.png) center/cover;filter:saturate(1.2) brightness(.55);z-index:-3;transform:scale(1.06);animation:drift 24s ease-in-out infinite alternate}
+.hero::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,rgba(255,61,139,.28),transparent 60%),linear-gradient(180deg,rgba(7,6,15,.2),var(--bg) 96%);z-index:-2}
+@keyframes drift{to{transform:scale(1.14) translateX(-1.5%)}}
+.kicker{letter-spacing:.5em;font-weight:700;font-size:.8rem;color:var(--amber);text-transform:uppercase}
+h1{font-size:clamp(3.2rem,12vw,9rem);line-height:.9;font-weight:900;letter-spacing:-.04em;margin:.4rem 0 1rem;text-transform:uppercase;
+background:linear-gradient(180deg,#fff 30%,#ffd1e6 60%,var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 40px rgba(255,61,139,.45))}
+.sub{max-width:640px;margin:0 auto 2rem;color:#d9d4f5;font-size:1.15rem}
+.btns{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:.6rem;padding:.95rem 1.6rem;border-radius:999px;font-weight:700;text-decoration:none;transition:transform .2s,box-shadow .2s}
+.btn.p{background:linear-gradient(135deg,var(--pink),var(--amber));color:#14081a;box-shadow:0 10px 40px rgba(255,61,139,.4)}
+.btn.g{border:1px solid var(--line);background:rgba(17,15,34,.6);backdrop-filter:blur(8px)}
+.btn:hover{transform:translateY(-3px)}
+.chips{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:2rem;color:var(--mute);font-size:.85rem}
+.chips span{border:1px solid var(--line);padding:.25rem .8rem;border-radius:999px;background:rgba(17,15,34,.5)}
+/* ticker */
+.ticker{border-block:1px solid var(--line);overflow:hidden;white-space:nowrap;background:#0d0b1c}
+.ticker div{display:inline-block;padding:.9rem 0;animation:tick 38s linear infinite;color:var(--mute);font-weight:600;letter-spacing:.12em;text-transform:uppercase;font-size:.8rem}
+.ticker b{color:var(--cyan);margin:0 1.4rem}
+@keyframes tick{to{transform:translateX(-50%)}}
+section{padding:90px 0}
+h2{font-size:clamp(1.8rem,4vw,2.8rem);letter-spacing:-.02em;margin-bottom:.5rem}
+.lead{color:var(--mute);max-width:620px;margin-bottom:2.4rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+.card{background:linear-gradient(180deg,var(--card),#0c0a1a);border:1px solid var(--line);border-radius:18px;padding:22px;transition:transform .25s,border-color .25s}
+.card:hover{transform:translateY(-5px);border-color:var(--pink)}
+.card .i{font-size:1.8rem}.card h3{margin:.4rem 0 .2rem;font-size:1.05rem}.card p{color:var(--mute);font-size:.93rem}
+.shots{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+.shots figure{position:relative;border-radius:18px;overflow:hidden;border:1px solid var(--line)}
+.shots img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .6s}
+.shots figure:hover img{transform:scale(1.05)}
+.shots figcaption{position:absolute;left:0;right:0;bottom:0;padding:30px 16px 12px;background:linear-gradient(transparent,rgba(7,6,15,.9));font-size:.85rem;color:#ddd}
+.shots .tall{grid-row:span 1}
+@media(max-width:760px){.shots{grid-template-columns:1fr}}
+kbd{background:#1b1736;border:1px solid var(--line);border-bottom-width:3px;border-radius:7px;padding:.1rem .55rem;font:600 .85rem ui-monospace,Menlo,monospace}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.keys div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.keys span{color:var(--mute)}
+pre{background:#0d0b1c;border:1px solid var(--line);border-radius:14px;padding:18px;overflow:auto;color:var(--cyan);font:.9rem ui-monospace,Menlo,monospace}
+footer{border-top:1px solid var(--line);padding:36px 0;color:var(--mute);font-size:.85rem;text-align:center}
+.reveal{opacity:0;transform:translateY(24px);transition:opacity .7s,transform .7s}.reveal.on{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker">Grand Theft Auto IV</div>
+    <h1>Singapore</h1>
+    <p class="sub">A native macOS open-world homage set in a neon Lion City. Cruise Marina Bay at dusk, take taxi fares, dodge ERP gantries, outrun the police.</p>
+    <div class="btns">
+      <a class="btn p" href="https://github.com/guangshinhaha/gta-iv-singapore/releases/latest">⬇ Download for Mac</a>
+      <a class="btn g" href="https://github.com/guangshinhaha/gta-iv-singapore">★ View on GitHub</a>
+    </div>
+    <div class="chips"><span>macOS 12+</span><span>Apple silicon</span><span>SceneKit · Swift</span><span>100% original assets</span></div>
+  </div>
+</header>
+
+<div class="ticker" aria-hidden="true"><div>
+  <b>◆</b>Marina Bay Sands<b>◆</b>The Merlion<b>◆</b>Supertree Grove<b>◆</b>Singapore Flyer<b>◆</b>Esplanade<b>◆</b>HDB heartland<b>◆</b>Chinatown shophouses<b>◆</b>Hawker centre<b>◆</b>MRT viaduct<b>◆</b>ERP gantries
+  <b>◆</b>Marina Bay Sands<b>◆</b>The Merlion<b>◆</b>Supertree Grove<b>◆</b>Singapore Flyer<b>◆</b>Esplanade<b>◆</b>HDB heartland<b>◆</b>Chinatown shophouses<b>◆</b>Hawker centre<b>◆</b>MRT viaduct<b>◆</b>ERP gantries
+</div></div>
+
+<section><div class="wrap reveal">
+  <h2>Welcome to the Lion City</h2>
+  <p class="lead">Every building, car and pedestrian is generated procedurally in code, so the whole game is a tiny download that runs smoothly on any Mac.</p>
+  <div class="shots">
+    <figure><img src="img/hero.png" alt="Merlion Park at dusk with a fare marker" loading="lazy"><figcaption>Merlion Park at golden hour</figcaption></figure>
+    <figure><img src="img/gardens.png" alt="Colonial hotel and towers at night" loading="lazy"><figcaption>Raffles district after dark</figcaption></figure>
+  </div>
+</div></section>
+
+<section style="background:#0a0818"><div class="wrap reveal">
+  <h2>Only in Singapore</h2>
+  <p class="lead">GTA energy, with a few distinctly local rules.</p>
+  <div class="grid">
+    <div class="card"><div class="i">🚖</div><h3>Taxi fares</h3><p>Pick up passengers across the island and race the clock for bonus fares.</p></div>
+    <div class="card"><div class="i">🚧</div><h3>ERP gantries</h3><p>Drive under a gantry and get charged. Yes, even in a getaway.</p></div>
+    <div class="card"><div class="i">📸</div><h3>Speed cameras</h3><p>Floor it past a camera and it's a $150 fine. Singapore is a fine city.</p></div>
+    <div class="card"><div class="i">🚨</div><h3>Wanted level</h3><p>Carjack, ram or run over a jaywalker and the police roll in. Stop moving and you're busted.</p></div>
+    <div class="card"><div class="i">🌆</div><h3>Day to night</h3><p>A live clock takes the skyline from dusk orange to a lit-window night.</p></div>
+    <div class="card"><div class="i">🚆</div><h3>MRT line</h3><p>An elevated train glides along the viaduct above the southern road.</p></div>
+    <div class="card"><div class="i">🗺️</div><h3>Rotating minimap</h3><p>Follows your camera, with fare markers and police blips that flash.</p></div>
+    <div class="card"><div class="i">🚗</div><h3>Left-hand traffic</h3><p>26 NPC cars keep to the left, brake for you and honk back.</p></div>
+  </div>
+</div></section>
+
+<section><div class="wrap reveal">
+  <h2>Controls</h2>
+  <p class="lead">Press <kbd>Return</kbd> on the title screen to start.</p>
+  <div class="keys">
+    <div><span>Move / drive</span><kbd>W A S D</kbd></div>
+    <div><span>Run</span><kbd>Shift</kbd></div>
+    <div><span>Enter / exit car</span><kbd>F</kbd></div>
+    <div><span>Camera</span><kbd>Q E</kbd> or drag</div>
+    <div><span>Handbrake</span><kbd>Space</kbd></div>
+    <div><span>Horn · reset</span><kbd>H</kbd> <kbd>R</kbd></div>
+  </div>
+</div></section>
+
+<section style="background:#0a0818"><div class="wrap reveal">
+  <h2>Build it yourself</h2>
+  <p class="lead">No Xcode needed, just the Swift toolchain that ships with Command Line Tools.</p>
+<pre>git clone https://github.com/guangshinhaha/gta-iv-singapore.git
+cd gta-iv-singapore
+./build.sh
+open "build/GTA IV Singapore.app"</pre>
+  <p class="lead" style="margin-top:1rem">If macOS blocks the downloaded app, right-click it and choose <b>Open</b> (it is ad-hoc signed).</p>
+</div></section>
+
+<footer><div class="wrap">An unofficial fan project. Not affiliated with Rockstar Games or Take-Two. All assets are original and generated in code.<br>Made with Swift &amp; SceneKit.</div></footer>
+<script>
+const io=new IntersectionObserver(e=>e.forEach(x=>x.isIntersecting&&x.target.classList.add('on')),{threshold:.12});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+</script>
+</body>
+</html>
