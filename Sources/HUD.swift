@@ -2,6 +2,10 @@ import AppKit
 import SpriteKit
 
 final class HUD: SKScene {
+    let play = SKNode(), job = SKNode(), wallet = SKNode(), dash = SKNode(), message = SKNode(), help = SKNode()
+    let routeLine = SKShapeNode()
+    var lastRoute = CGPoint.zero
+    var lastStop = ""
     let money = SKLabelNode(fontNamed: "Menlo-Bold")
     let clock = SKLabelNode(fontNamed: "Menlo-Bold")
     let stars = SKLabelNode(fontNamed: "Menlo-Bold")
@@ -27,33 +31,32 @@ final class HUD: SKScene {
         scaleMode = .resizeFill
         backgroundColor = .clear
         isUserInteractionEnabled = false
-        for (l, s) in [(money, 26.0), (clock, 20.0), (stars, 26.0), (place, 22.0), (speedLabel, 30.0), (mission, 17.0), (hint, 13.0), (toastLabel, 22.0)] as [(SKLabelNode, CGFloat)] {
+        addChild(play)
+        for (l, s) in [(money, 20.0), (clock, 13.0), (stars, 24.0), (place, 13.0), (speedLabel, 20.0), (mission, 18.0), (hint, 14.0), (toastLabel, 16.0)] as [(SKLabelNode, CGFloat)] {
             l.fontSize = s
             l.fontColor = .white
-            addChild(l)
+            play.addChild(l)
         }
-        money.fontColor = rgb(0.5, 0.95, 0.5)
+        money.fontColor = rgb(0.59,0.95,0.81)
         stars.fontColor = rgb(1, 0.85, 0.2)
-        place.fontColor = rgb(1, 0.95, 0.85)
-        mission.fontColor = rgb(1, 0.9, 0.5)
+        place.fontColor = rgb(1,0.78,0.32)
+        mission.fontColor = .white
         hint.fontColor = NSColor(white: 1, alpha: 0.65)
         money.horizontalAlignmentMode = .right
         clock.horizontalAlignmentMode = .right
         stars.horizontalAlignmentMode = .right
         place.horizontalAlignmentMode = .left
         speedLabel.horizontalAlignmentMode = .right
-        mission.horizontalAlignmentMode = .center
-        hint.horizontalAlignmentMode = .center
+        mission.horizontalAlignmentMode = .left
+        hint.horizontalAlignmentMode = .left
         toastLabel.horizontalAlignmentMode = .center
         toastLabel.alpha = 0
-        hint.text = "WASD move/drive · Shift run · F enter/exit car · Q/E or drag: camera · Space handbrake · H horn · R reset car · fare markers = money"
-
         flashNode.alpha = 0
         flashNode.zPosition = 50
         addChild(flashNode)
 
         // minimap
-        addChild(mapRoot)
+        play.addChild(mapRoot)
         let bg = SKShapeNode(circleOfRadius: mapR + 4)
         bg.fillColor = NSColor(white: 0, alpha: 0.6)
         bg.strokeColor = NSColor(white: 1, alpha: 0.8)
@@ -82,6 +85,7 @@ final class HUD: SKScene {
             b.fillColor = .red; b.strokeColor = .clear; b.zPosition = 3; b.isHidden = true
             mapRoot.addChild(b); policeBlips.append(b)
         }
+        buildPanels()
         buildTitle()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -100,46 +104,101 @@ final class HUD: SKScene {
             n.fillColor = c; n.strokeColor = .clear; n.zPosition = z
             mapWorld.addChild(n)
         }
-        shape([Box(minX: -300, maxX: 300, minZ: -300, maxZ: 300)], rgb(0.22, 0.30, 0.22), 0)
-        shape([world.water], rgb(0.15, 0.35, 0.6), 1)
+        shape([Box(minX: -300, maxX: 300, minZ: -300, maxZ: 300)], rgb(0.09,0.16,0.18), 0)
+        shape([world.water], rgb(0.035,0.29,0.39), 1)
         var roads: [Box] = []
         for z in world.roadZs { roads.append(Box(minX: -300, maxX: 300, minZ: z - 7, maxZ: z + 7)) }
         for x in world.roadXs {
             let z0: CGFloat = (x == -240 || x == 240) ? -300 : -40
             roads.append(Box(minX: x - 7, maxX: x + 7, minZ: z0, maxZ: 300))
         }
-        shape(roads, rgb(0.55, 0.55, 0.58), 2)
-        shape(world.buildingBoxes, rgb(0.28, 0.28, 0.3), 3)
+        shape(roads, rgb(0.46,0.54,0.56), 2)
+        shape(world.buildingBoxes, rgb(0.19,0.25,0.27), 3)
     }
 
     func buildTitle() {
-        let dim = SKSpriteNode(color: NSColor(white: 0, alpha: 0.55), size: CGSize(width: 4000, height: 4000))
-        dim.zPosition = 90
-        title.addChild(dim)
-        let a = SKLabelNode(fontNamed: "HelveticaNeue-CondensedBlack")
-        a.text = "SINGAPORE"
-        a.fontSize = 110; a.fontColor = .white; a.position = CGPoint(x: 0, y: 40); a.zPosition = 91
-        let b = SKLabelNode(fontNamed: "HelveticaNeue-Bold")
-        b.text = "G R A N D   T H E F T   A U T O   I V"
-        b.fontSize = 26; b.fontColor = rgb(1, 0.8, 0.2); b.position = CGPoint(x: 0, y: 140); b.zPosition = 91
-        let c = SKLabelNode(fontNamed: "HelveticaNeue-Medium")
-        c.text = "Fan homage · original assets · fictional Lion City"
-        c.fontSize = 15; c.fontColor = NSColor(white: 1, alpha: 0.7); c.position = CGPoint(x: 0, y: 10); c.zPosition = 91
-        let d = SKLabelNode(fontNamed: "Menlo-Bold")
-        d.text = "Press RETURN to start"
-        d.fontSize = 22; d.fontColor = .white; d.position = CGPoint(x: 0, y: -70); d.zPosition = 91
-        d.run(.repeatForever(.sequence([.fadeAlpha(to: 0.2, duration: 0.7), .fadeAlpha(to: 1, duration: 0.7)])))
-        let e = SKLabelNode(fontNamed: "Menlo")
-        e.text = "WASD move/drive   Shift run   F enter/exit car   Q/E or mouse-drag camera   Space handbrake"
-        e.fontSize = 14; e.fontColor = NSColor(white: 1, alpha: 0.8); e.position = CGPoint(x: 0, y: -120); e.zPosition = 91
-        let f = SKLabelNode(fontNamed: "Menlo")
-        f.text = "Take taxi fares. Mind the ERP gantries and speed cameras. Singapore is a fine city."
-        f.fontSize = 14; f.fontColor = NSColor(white: 1, alpha: 0.8); f.position = CGPoint(x: 0, y: -145); f.zPosition = 91
-        [a, b, c, d, e, f].forEach { title.addChild($0) }
+        let shade = makeImage(CGSize(width:640,height:8)) { r in
+            NSGradient(colors:[rgb(0.015,0.045,0.075,0.98),rgb(0.015,0.045,0.075,0.82),rgb(0.015,0.045,0.075,0.12),rgb(0.015,0.045,0.075,0)])?.draw(in:r,angle:0)
+        }
+        let gradient = SKSpriteNode(texture:SKTexture(image:shade))
+        gradient.anchorPoint = .zero
+        gradient.name = "shade"
+        gradient.zPosition = -1
+        title.addChild(gradient)
+        let words = SKNode()
+        words.name = "words"
+        title.addChild(words)
+        func type(_ s: String, _ font: String, _ pt: CGFloat, _ y: CGFloat, _ tint: NSColor = .white, x: CGFloat = 0) -> SKLabelNode {
+            let l = SKLabelNode(fontNamed:font)
+            l.text = s; l.fontSize = pt; l.fontColor = tint
+            l.horizontalAlignmentMode = .left
+            l.position = CGPoint(x:x,y:y)
+            words.addChild(l)
+            return l
+        }
+        let amber = rgb(1,0.765,0.28)
+        _ = type("S I N G A P O R E    /    0 1 °  N","Menlo-Bold",15,193,amber)
+        _ = type("BAY","HelveticaNeue-CondensedBlack",121,78)
+        _ = type("SHIFT","HelveticaNeue-CondensedBlack",121,-19,amber)
+        _ = type("Marina Bay  •  Evening shift","HelveticaNeue-Medium",19,-66)
+        let button = SKShapeNode(rectOf:CGSize(width:242,height:51),cornerRadius:6)
+        button.fillColor = amber; button.strokeColor = .clear
+        button.position = CGPoint(x:121,y:-143)
+        words.addChild(button)
+        let start = type("RETURN    Start shift  →","HelveticaNeue-Bold",18,-150,rgb(0.05,0.09,0.13),x:22)
+        start.zPosition = 1
+        _ = type("WASD  Move    F  Enter car    ESC  Controls","HelveticaNeue-Medium",14,-222,NSColor(white:1,alpha:0.8))
+        title.zPosition = 90
         addChild(title)
+        layoutTitle()
     }
 
-    func hideTitle() { title.run(.sequence([.fadeOut(withDuration: 0.4), .removeFromParent()])) }
+    func layoutTitle() {
+        (title.childNode(withName:"shade") as? SKSpriteNode)?.size = size
+        if let words = title.childNode(withName:"words") {
+            words.position = CGPoint(x:size.width*0.073,y:size.height*0.51)
+            words.setScale(min(1.25,size.height/710,size.width/1080))
+        }
+    }
+
+    override func didChangeSize(_ oldSize: CGSize) { layoutTitle() }
+
+    func hideTitle() {
+        title.removeFromParent()
+        play.isHidden = false
+    }
+
+    func buildPanels() {
+        func panel(_ n: SKNode,_ w: CGFloat,_ h: CGFloat) {
+            let b = SKShapeNode(rectOf:CGSize(width:w,height:h),cornerRadius:10)
+            b.fillColor = rgb(0.018,0.043,0.065,0.85)
+            b.lineWidth = 1; b.strokeColor = NSColor(white:1,alpha:0.16)
+            b.zPosition = -1
+            n.addChild(b)
+            play.addChild(n)
+        }
+        panel(job,334,84)
+        panel(wallet,169,63)
+        panel(dash,156,66)
+        panel(message,480,40)
+        panel(help,492,310)
+        help.zPosition = 55; help.isHidden = true
+        let rows = ["SHIFT PAUSED","W / S       Accelerate · brake · reverse","A / D       Steer or strafe","F           Get in or out when stopped","Shift       Run on foot","Space       Handbrake","Q / E       Orbit camera or drag mouse","C / T       Switch camera · advance time","H / M / P   Horn · mute audio · rain","R / Esc     Reset · resume"]
+        for (i,row) in rows.enumerated() {
+            let l = SKLabelNode(fontNamed:"Menlo-Bold")
+            l.text = row; l.fontSize = i == 0 ? 19 : 15
+            l.fontColor = i == 0 ? rgb(1,0.78,0.32) : .white
+            l.horizontalAlignmentMode = .left
+            l.position = CGPoint(x:-208,y:113-CGFloat(i)*27)
+            help.addChild(l)
+        }
+        routeLine.lineWidth = 3.2
+        routeLine.strokeColor = rgb(1,0.76,0.21)
+        routeLine.lineJoin = .round
+        routeLine.zPosition = 4
+        mapWorld.addChild(routeLine)
+        play.isHidden = true
+    }
 
     func toast(_ s: String) {
         toastLabel.text = s
@@ -152,40 +211,65 @@ final class HUD: SKScene {
         flashNode.run(.fadeOut(withDuration: 0.5))
     }
 
-    func update(game g: Game) {
+    func update(game g: Game, dt: CGFloat) {
         let w = size.width, h = size.height
-        title.position = CGPoint(x: w / 2, y: h / 2)
-        flashNode.position = CGPoint(x: w / 2, y: h / 2)
-        money.position = CGPoint(x: w - 24, y: h - 44)
-        money.text = "$" + String(g.money)
-        clock.position = CGPoint(x: w - 24, y: h - 72)
-        clock.text = g.clockString
-        stars.position = CGPoint(x: w - 24, y: h - 108)
-        stars.text = String(repeating: "★", count: g.wanted) + String(repeating: "☆", count: max(0, 4 - g.wanted))
-        stars.alpha = g.wanted > 0 ? (Int(g.lastT * 4) % 2 == 0 ? 1 : 0.5) : 0.5
-        place.position = CGPoint(x: 24 + 0, y: h - 44)
+        flashNode.position = CGPoint(x:w/2,y:h/2)
+        help.position = flashNode.position
+        help.isHidden = !g.paused
+        job.position = CGPoint(x:187,y:h-62)
+        wallet.position = CGPoint(x:w-105,y:h-51.5)
+        money.position = CGPoint(x:w-36,y:h-48)
+        money.text = "S$" + String(g.money)
+        clock.position = CGPoint(x:w-36,y:h-69)
+        clock.text = g.clockString+"   •   "+String(g.completed)+" fares"
+        stars.position = CGPoint(x:w-24,y:h-113)
+        stars.text = String(repeating:"★",count:g.wanted)
+        place.position = CGPoint(x:36,y:h-45)
         place.text = g.districtName.uppercased()
-        speedLabel.position = CGPoint(x: w - 24, y: 40)
-        speedLabel.text = g.car != nil ? String(Int(abs(g.car!.speed) * 3.6)) + " km/h" : ""
-        mission.position = CGPoint(x: w / 2, y: h - 40)
-        if let t = g.target {
-            let verb = g.missionStage == 0 ? "Pick up fare at" : "Drop off at"
-            let secs = max(0, Int(g.missionTime))
-            let note = g.car == nil ? "  (get in a car: F)" : ""
-            mission.text = "\(verb) \(t.name) · \(secs)s · fares: \(g.completed)\(note)"
+        dash.isHidden = g.car == nil
+        dash.position = CGPoint(x:w-98,y:55)
+        speedLabel.position = CGPoint(x:w-34,y:46)
+        if let car = g.car {
+            let gear = car.speed < -0.1 ? "R" : "D"
+            speedLabel.text = "\(gear)  \(Int(abs(car.speed)*3.6)) km/h"
+        } else { speedLabel.text = "" }
+        mission.position = CGPoint(x:36,y:h-70)
+        hint.position = CGPoint(x:36,y:h-91)
+        if let target = g.target {
+            let dist = hypot(g.px-target.x,g.pz-target.z)
+            let action = g.missionStage == 0 ? "Pickup" : "Drop-off"
+            mission.text = "\(action)  ·  \(target.name)"
+            if g.car == nil {
+                let close = g.vehicles.contains { hypot($0.x-g.px,$0.z-g.pz)<5 && abs($0.speed)<2 }
+                hint.text = close ? "F   Enter car     /     Shift   Run" : "Walk to a stopped car    /    F   Enter"
+            } else {
+                let note = dist < 6 ? "Brake to a stop" : "\(Int(dist)) m away"
+                hint.text = "\(note)    /    \(max(0,Int(ceil(g.missionTime)))) s left"
+            }
+            if lastRoute.distance(to:CGPoint(x:g.px,y:g.pz)) > 2 || lastStop != target.name {
+                lastStop = target.name; lastRoute = CGPoint(x:g.px,y:g.pz)
+                let path = CGMutablePath()
+                let points = g.navigation.route(from:lastRoute,to:CGPoint(x:target.x,y:target.z))
+                path.addLines(between:points.map { CGPoint(x:$0.x*mapScale,y: -$0.y*mapScale) })
+                routeLine.path = path
+            }
+            let accent = g.missionStage == 0 ? rgb(0.25,0.84,1) : rgb(1,0.78,0.3)
+            routeLine.strokeColor = accent
+            targetBlip.fillColor = accent
         }
-        hint.position = CGPoint(x: w / 2, y: 14)
-        toastLabel.position = CGPoint(x: w / 2, y: h * 0.22)
-        if toastT > 0 { toastT -= 1 / 60; if toastT < 0.6 { toastLabel.alpha = max(0, toastT / 0.6) } }
-
+        message.position = CGPoint(x:w/2,y:h-142)
+        toastLabel.position = CGPoint(x:w/2,y:h-148)
+        toastT = max(0,toastT-dt)
+        message.alpha = min(1,toastT/0.4)
+        toastLabel.alpha = message.alpha
         // minimap
-        let c = CGPoint(x: 24 + mapR + 6, y: 70 + mapR)
+        let c = CGPoint(x: 24 + mapR + 6, y: 24 + mapR)
         mapRoot.position = c
         let pxw = g.car?.x ?? g.px, pzw = g.car?.z ?? g.pz
         mapWorld.position = CGPoint(x: -pxw * mapScale, y: pzw * mapScale)
         mapRot.zRotation = .pi - g.camYaw
         let heading = g.car?.h ?? g.ph
-        arrow.zRotation = g.camYaw - heading
+        arrow.zRotation = heading - g.camYaw
         func blip(_ node: SKShapeNode, _ x: CGFloat, _ z: CGFloat) {
             var mx = (x - pxw) * mapScale, my = -(z - pzw) * mapScale
             let a = mapRot.zRotation

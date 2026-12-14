@@ -1,15 +1,22 @@
-# GTA IV Singapore
+# Bay Shift — Singapore
 
-A native macOS open-world driving/walking game set in a fictional-but-recognisable Singapore. All geometry is procedural (SceneKit); no third-party or Rockstar assets.
+An original open-world taxi game for Apple silicon Macs running macOS 12 or later. Explore a compressed, fictional Singapore built in Swift, SceneKit and SpriteKit.
 
-Build: `./build.sh` (needs only the Swift toolchain), then open `build/GTA IV Singapore.app`.
+[Download the Mac app](https://github.com/guangshinhaha/gta-iv-singapore/releases/latest) · [Game page](https://guangshinhaha.github.io/gta-iv-singapore/)
 
-Controls: WASD move/drive, Shift run, F enter/exit car, Q/E or mouse-drag camera, Space handbrake, H horn, R reset, Return start.
+![Driving along Marina Bay](docs/img/drive.png)
 
-Features: Marina Bay Sands, Merlion, Supertrees, Singapore Flyer, Esplanade, HDB blocks, shophouses, hawker centre, MRT train, ERP gantries, speed cameras, left-hand-drive traffic, taxi fares, wanted level + police, day/night cycle, minimap.
+Unzip and launch Bay Shift. The app is ad-hoc signed and has not been notarized. You can also build it locally with Xcode Command Line Tools using `./build.sh`, then `open "build/Bay Shift.app"`.
 
-![Merlion Park at dusk](docs/img/hero.png)
+Press Return and F to enter the taxi. Drive east and stop in the blue circle at Merlion Park. Follow the minimap to the gold drop-off near Marina Bay Sands.
 
-Site: https://guangshinhaha.github.io/gta-iv-singapore/
+| Key | Action |
+| --- | --- |
+| W A S D | Walk or drive, with S for braking and reverse |
+| F / Shift | Enter or leave a stopped car / run |
+| Space / H | Handbrake / horn |
+| Q E or drag / C | Orbit / toggle hood camera |
+| T / P / M | Change time / toggle rain / mute |
+| R / Esc | Reset / pause and show controls |
 
-Unofficial fan project, not affiliated with Rockstar Games or Take-Two. All assets are original and generated in code.
+Run `./test.sh` for the simulation checks. See [HANDOFF.md](HANDOFF.md) for remaining work.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GTA IV Singapore — a Mac open-world homage</title>
+<title>Bay Shift — Singapore for Mac</title>
 <meta name="description" content="A native macOS open-world game set in a neon Lion City: Marina Bay Sands, the Merlion, Supertrees, taxi fares, ERP gantries and police chases.">
 <style>
 :root{--bg:#07060f;--ink:#f4f1ff;--mute:#a49fc2;--pink:#ff3d8b;--amber:#ffb347;--cyan:#3de6ff;--card:#110f22;--line:#2a2548}
@@ -14,7 +14,7 @@ a{color:inherit}
 .wrap{max-width:1100px;margin:0 auto;padding:0 20px}
 /* hero */
 .hero{position:relative;min-height:92vh;display:grid;place-items:center;text-align:center;isolation:isolate;overflow:hidden}
-.hero::before{content:"";position:absolute;inset:0;background:url(img/hero.png) center/cover;filter:saturate(1.2) brightness(.55);z-index:-3;transform:scale(1.06);animation:drift 24s ease-in-out infinite alternate}
+.hero::before{content:"";position:absolute;inset:0;background:url(img/drive.png) center/cover;filter:saturate(1.2) brightness(.55);z-index:-3;transform:scale(1.06);animation:drift 24s ease-in-out infinite alternate}
 .hero::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,rgba(255,61,139,.28),transparent 60%),linear-gradient(180deg,rgba(7,6,15,.2),var(--bg) 96%);z-index:-2}
 @keyframes drift{to{transform:scale(1.14) translateX(-1.5%)}}
 .kicker{letter-spacing:.5em;font-weight:700;font-size:.8rem;color:var(--amber);text-transform:uppercase}
@@ -60,9 +60,9 @@ footer{border-top:1px solid var(--line);padding:36px 0;color:var(--mute);font-si
 <body>
 <header class="hero">
   <div class="wrap">
-    <div class="kicker">Grand Theft Auto IV</div>
-    <h1>Singapore</h1>
-    <p class="sub">A native macOS open-world homage set in a neon Lion City. Cruise Marina Bay at dusk, take taxi fares, dodge ERP gantries, outrun the police.</p>
+    <div class="kicker">Singapore • macOS</div>
+    <h1>Bay Shift</h1>
+    <p class="sub">A native macOS open-world taxi game set in a neon Lion City. Cruise Marina Bay at dusk, take taxi fares, dodge ERP gantries, outrun the police.</p>
     <div class="btns">
       <a class="btn p" href="https://github.com/guangshinhaha/gta-iv-singapore/releases/latest">⬇ Download for Mac</a>
       <a class="btn g" href="https://github.com/guangshinhaha/gta-iv-singapore">★ View on GitHub</a>
@@ -78,16 +78,16 @@ footer{border-top:1px solid var(--line);padding:36px 0;color:var(--mute);font-si
 
 <section><div class="wrap reveal">
   <h2>Welcome to the Lion City</h2>
-  <p class="lead">Every building, car and pedestrian is generated procedurally in code, so the whole game is a tiny download that runs smoothly on any Mac.</p>
+  <p class="lead">Every building, car and pedestrian is generated procedurally in code, keeping the download small.</p>
   <div class="shots">
-    <figure><img src="img/hero.png" alt="Merlion Park at dusk with a fare marker" loading="lazy"><figcaption>Merlion Park at golden hour</figcaption></figure>
-    <figure><img src="img/gardens.png" alt="Colonial hotel and towers at night" loading="lazy"><figcaption>Raffles district after dark</figcaption></figure>
+    <figure><img src="img/drive.png" alt="Taxi at Marina Bay after dark" loading="lazy"><figcaption>Marina Bay after dark</figcaption></figure>
+    <figure><img src="img/rain.png" alt="Rain on the waterfront road" loading="lazy"><figcaption>Rain on Bayfront Avenue</figcaption></figure>
   </div>
 </div></section>
 
 <section style="background:#0a0818"><div class="wrap reveal">
   <h2>Only in Singapore</h2>
-  <p class="lead">GTA energy, with a few distinctly local rules.</p>
+  <p class="lead">Take a fare and learn the local rules.</p>
   <div class="grid">
     <div class="card"><div class="i">🚖</div><h3>Taxi fares</h3><p>Pick up passengers across the island and race the clock for bonus fares.</p></div>
     <div class="card"><div class="i">🚧</div><h3>ERP gantries</h3><p>Drive under a gantry and get charged. Yes, even in a getaway.</p></div>
@@ -96,7 +96,7 @@ footer{border-top:1px solid var(--line);padding:36px 0;color:var(--mute);font-si
     <div class="card"><div class="i">🌆</div><h3>Day to night</h3><p>A live clock takes the skyline from dusk orange to a lit-window night.</p></div>
     <div class="card"><div class="i">🚆</div><h3>MRT line</h3><p>An elevated train glides along the viaduct above the southern road.</p></div>
     <div class="card"><div class="i">🗺️</div><h3>Rotating minimap</h3><p>Follows your camera, with fare markers and police blips that flash.</p></div>
-    <div class="card"><div class="i">🚗</div><h3>Left-hand traffic</h3><p>26 NPC cars keep to the left, brake for you and honk back.</p></div>
+    <div class="card"><div class="i">🚗</div><h3>Left-hand traffic</h3><p>Traffic keeps left and responds to junction signals.</p></div>
   </div>
 </div></section>
 
@@ -108,6 +108,8 @@ footer{border-top:1px solid var(--line);padding:36px 0;color:var(--mute);font-si
     <div><span>Run</span><kbd>Shift</kbd></div>
     <div><span>Enter / exit car</span><kbd>F</kbd></div>
     <div><span>Camera</span><kbd>Q E</kbd> or drag</div>
+    <div><span>Rain · time · mute</span><kbd>P T M</kbd></div>
+    <div><span>Hood camera · pause</span><kbd>C Esc</kbd></div>
     <div><span>Handbrake</span><kbd>Space</kbd></div>
     <div><span>Horn · reset</span><kbd>H</kbd> <kbd>R</kbd></div>
   </div>
@@ -119,11 +121,11 @@ footer{border-top:1px solid var(--line);padding:36px 0;color:var(--mute);font-si
 <pre>git clone https://github.com/guangshinhaha/gta-iv-singapore.git
 cd gta-iv-singapore
 ./build.sh
-open "build/GTA IV Singapore.app"</pre>
+open "build/Bay Shift.app"</pre>
   <p class="lead" style="margin-top:1rem">If macOS blocks the downloaded app, right-click it and choose <b>Open</b> (it is ad-hoc signed).</p>
 </div></section>
 
-<footer><div class="wrap">An unofficial fan project. Not affiliated with Rockstar Games or Take-Two. All assets are original and generated in code.<br>Made with Swift &amp; SceneKit.</div></footer>
+<footer><div class="wrap">Bay Shift is an independent game. All assets are original and generated in code.<br>Made with Swift &amp; SceneKit.</div></footer>
 <script>
 const io=new IntersectionObserver(e=>e.forEach(x=>x.isIntersecting&&x.target.classList.add('on')),{threshold:.12});
 document.querySelectorAll('.reveal').forEach(el=>io.observe(el));

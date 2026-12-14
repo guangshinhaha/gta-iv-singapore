@@ -19,16 +19,35 @@ final class Vehicle {
     var route: [CGPoint] = []
     var ri = 0
     var cruise: CGFloat = 12
-    var blockedT: CGFloat = 0
     var hitCooldown: CGFloat = 0
     var lightbar: [SCNNode] = []
-    var chasing = false
+    var steering: CGFloat = 0
+    var slip: CGFloat = 0
+    var braking = false
+    var roll: CGFloat = 0
+    var pitch: CGFloat = 0
+    var rotation: CGFloat = 0
+    lazy var wheels = node.childNodes.filter { $0.name == "front" || $0.name == "rear" }
+    lazy var body = node.childNode(withName:"suspension",recursively:false)
+    lazy var tail = body?.childNode(withName:"tail",recursively:false)?.geometry?.firstMaterial
+    lazy var head = body?.childNode(withName:"head",recursively:false)?.geometry?.firstMaterial
+
+    func animate(_ dt: CGFloat, night: CGFloat) {
+        rotation = wrapAngle(rotation+speed*dt/0.345)
+        for w in wheels {
+            if w.name == "front" { w.eulerAngles.y = steering }
+            w.childNodes.first?.eulerAngles.x = rotation
+        }
+        body?.eulerAngles = v3(pitch,0,roll)
+        tail?.emission.intensity = braking ? 1.55 : 0.09 + night*0.48
+        head?.emission.intensity = night*1.25
+    }
     init(node: SCNNode, x: CGFloat, z: CGFloat, h: CGFloat, kind: VKind) {
         self.node = node; self.x = x; self.z = z; self.h = h; self.kind = kind
         sync()
     }
     func sync() {
-        node.position = v3(x, 0, z)
+        node.position = v3(x, 0.055, z)
         node.eulerAngles.y = h
     }
     var fwd: (CGFloat, CGFloat) { (sin(h), cos(h)) }
@@ -58,12 +77,48 @@ final class Game: NSObject, SCNSceneRendererDelegate {
     var keys = Set<UInt16>()
     var shift = false
     var started = false
+    var paused = false
+    var hood = false
+    var muted = false
+    var audio: CityAudio?
+    var frames = 0
+    lazy var navigation = Navigation(world)
+    enum Input {
+        case press(UInt16), release(UInt16), shift(Bool), drag(CGFloat,CGFloat), deactivate
+    }
+    private let inputLock = NSLock()
+    private var inputQueue: [Input] = []
+
+    func enqueue(_ event: Input) {
+        inputLock.lock()
+        inputQueue.append(event)
+        inputLock.unlock()
+    }
+
+    func readControls() {
+        inputLock.lock()
+        let events = inputQueue
+        inputQueue.removeAll(keepingCapacity:true)
+        inputLock.unlock()
+        for event in events {
+            switch event {
+            case let .press(code): keyDown(code)
+            case let .release(code): keyUp(code)
+            case let .shift(value): shift = value
+            case let .drag(dx,dy): if !paused && started { mouseDrag(dx:dx,dy:dy) }
+            case .deactivate:
+                keys.removeAll(); shift = false
+                if started { paused = true }
+            }
+        }
+    }
 
     // player
-    var px: CGFloat = -40, pz: CGFloat = -58, ph: CGFloat = .pi / 2
+    var px: CGFloat = -99, pz: CGFloat = -48.8, ph: CGFloat = .pi / 2
     var player: SCNNode
     var pLegs: [SCNNode] = [], pArms: [SCNNode] = []
     var car: Vehicle?
+    var gait: CGFloat = 0
     var walkPhase: CGFloat = 0
     var money = 500
     var wanted = 0
@@ -72,25 +127,26 @@ final class Game: NSObject, SCNSceneRendererDelegate {
 
     // camera
     let camNode = SCNNode()
-    var camYaw: CGFloat = .pi / 2
-    var camPitch: CGFloat = 0.32
+    var camYaw: CGFloat = 1.24
+    var camPitch: CGFloat = 0.105
     var lastCamInput: CGFloat = 99
-    var camDist: CGFloat = 11
+    var camDist: CGFloat = 6.4
 
+    var trafficTime: CGFloat = 0
     var vehicles: [Vehicle] = []
     var police: [Vehicle] = []
     var peds: [Pedestrian] = []
     var cash: [(node: SCNNode, x: CGFloat, z: CGFloat, respawn: CGFloat)] = []
 
     // time
-    var tod: CGFloat = 17.7
+    var tod: CGFloat = 18.35
     let sun = SCNNode()
     let ambient = SCNNode()
     var lastT: TimeInterval = 0
 
     // mission
     let landmarks: [Landmark] = [
-        Landmark(name: "Merlion Park", x: -70, z: -55),
+        Landmark(name: "Merlion Park", x: -70, z: -44.5),
         Landmark(name: "Marina Bay Sands", x: 200, z: -43),
         Landmark(name: "Raffles Hotel", x: -123, z: 30),
         Landmark(name: "Chinatown", x: -123, z: 170),
@@ -122,17 +178,21 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         spawnCash()
         scene.rootNode.addChildNode(markerNode)
         newMission()
+        scene.fogColor = NSColor.gray
+        scene.fogStartDistance = 48
+        scene.fogEndDistance = 605
+        scene.fogDensityExponent = 1.65
+        applyTime()
+    }
+
+    func beginRendering() {
+        view.preferredFramesPerSecond = 60
+        view.antialiasingMode = .multisampling2X
+        view.pointOfView = camNode
+        view.overlaySKScene = hud
         view.scene = scene
         view.delegate = self
-        view.pointOfView = camNode
         view.isPlaying = true
-        view.preferredFramesPerSecond = 60
-        view.antialiasingMode = .multisampling4X
-        view.overlaySKScene = hud
-        scene.fogColor = NSColor.gray
-        scene.fogStartDistance = 160
-        scene.fogEndDistance = 650
-        applyTime()
     }
 
     // MARK: setup
@@ -144,7 +204,9 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         l.shadowSampleCount = 4
         l.shadowRadius = 2
         l.shadowColor = NSColor(white: 0, alpha: 0.55)
-        l.orthographicScale = 90
+        l.orthographicScale = 55
+        l.shadowMapSize = CGSize(width: 2048, height: 2048)
+        l.shadowBias = 0.035
         l.zFar = 400
         l.zNear = 1
         sun.light = l
@@ -157,105 +219,23 @@ final class Game: NSObject, SCNSceneRendererDelegate {
 
     func setupCamera() {
         let c = SCNCamera()
-        c.fieldOfView = 62
-        c.zNear = 0.5
+        c.fieldOfView = 54
+        c.zNear = 0.14
         c.zFar = 1600
         c.wantsHDR = false
         camNode.camera = c
         scene.rootNode.addChildNode(camNode)
     }
 
-    func humanoid(shirt: NSColor, pants: NSColor, skin: NSColor, hair: NSColor) -> (SCNNode, [SCNNode], [SCNNode]) {
-        let root = SCNNode()
-        let torso = SCNNode(geometry: SCNBox(width: 0.6, height: 0.8, length: 0.32, chamferRadius: 0.05))
-        torso.geometry?.firstMaterial = solid(shirt)
-        torso.position = v3(0, 1.4, 0)
-        root.addChildNode(torso)
-        let head = SCNNode(geometry: SCNSphere(radius: 0.19))
-        head.geometry?.firstMaterial = solid(skin)
-        head.position = v3(0, 2.0, 0)
-        root.addChildNode(head)
-        let hairN = SCNNode(geometry: SCNSphere(radius: 0.2))
-        hairN.geometry?.firstMaterial = solid(hair)
-        hairN.scale = v3(1, 0.6, 1)
-        hairN.position = v3(0, 2.1, -0.02)
-        root.addChildNode(hairN)
-        var legs: [SCNNode] = [], arms: [SCNNode] = []
-        for s: CGFloat in [-1, 1] {
-            let leg = SCNNode(geometry: SCNBox(width: 0.25, height: 1.0, length: 0.27, chamferRadius: 0.04))
-            leg.geometry?.firstMaterial = solid(pants)
-            leg.pivot = SCNMatrix4MakeTranslation(0, 0.5, 0)
-            leg.position = v3(s * 0.16, 1.0, 0)
-            root.addChildNode(leg); legs.append(leg)
-            let arm = SCNNode(geometry: SCNBox(width: 0.16, height: 0.8, length: 0.18, chamferRadius: 0.04))
-            arm.geometry?.firstMaterial = solid(shirt)
-            arm.pivot = SCNMatrix4MakeTranslation(0, 0.4, 0)
-            arm.position = v3(s * 0.4, 1.75, 0)
-            root.addChildNode(arm); arms.append(arm)
-        }
-        return (root, legs, arms)
-    }
-
     func setupPlayer() {
-        let (n, l, a) = humanoid(shirt: rgb(0.9, 0.35, 0.1), pants: rgb(0.12, 0.14, 0.25), skin: rgb(0.85, 0.65, 0.5), hair: rgb(0.05, 0.05, 0.05))
+        let (n, l, a) = humanoid(shirt: rgb(0.76, 0.26, 0.115), pants: rgb(0.12, 0.14, 0.25), skin: rgb(0.85, 0.65, 0.5), hair: rgb(0.05, 0.05, 0.05),lead:true)
         player = n; pLegs = l; pArms = a
         scene.rootNode.addChildNode(player)
         player.position = v3(px, 0, pz)
     }
 
-    func buildCar(color: NSColor, kind: VKind) -> (SCNNode, [SCNNode]) {
-        let root = SCNNode()
-        let bodyM = solid(color, shiny: true)
-        let body = SCNNode(geometry: SCNBox(width: 1.9, height: 0.7, length: 4.4, chamferRadius: 0.2))
-        body.geometry?.firstMaterial = bodyM
-        body.position = v3(0, 0.7, 0)
-        root.addChildNode(body)
-        let glass = solid(rgb(0.08, 0.12, 0.18), shiny: true)
-        let cabin = SCNNode(geometry: SCNBox(width: 1.7, height: 0.6, length: 2.3, chamferRadius: 0.25))
-        cabin.geometry?.materials = [glass, glass, glass, glass, bodyM, bodyM]
-        cabin.position = v3(0, 1.3, -0.2)
-        root.addChildNode(cabin)
-        let wm = solid(rgb(0.05, 0.05, 0.05))
-        for sx: CGFloat in [-1, 1] { for sz: CGFloat in [-1, 1] {
-            let w = SCNNode(geometry: SCNCylinder(radius: 0.38, height: 0.3))
-            w.geometry?.firstMaterial = wm
-            w.eulerAngles.z = .pi / 2
-            w.position = v3(sx * 0.95, 0.38, sz * 1.4)
-            root.addChildNode(w)
-        } }
-        let hl = solid(.black, emissive: rgb(1, 0.95, 0.7)); hl.emission.intensity = 0.8
-        let tl = solid(.black, emissive: rgb(1, 0.1, 0.1)); tl.emission.intensity = 0.8
-        for s: CGFloat in [-1, 1] {
-            let a = SCNNode(geometry: SCNBox(width: 0.4, height: 0.2, length: 0.1, chamferRadius: 0))
-            a.geometry?.firstMaterial = hl
-            a.position = v3(s * 0.7, 0.8, 2.2)
-            root.addChildNode(a)
-            let b = SCNNode(geometry: SCNBox(width: 0.4, height: 0.2, length: 0.1, chamferRadius: 0))
-            b.geometry?.firstMaterial = tl
-            b.position = v3(s * 0.7, 0.8, -2.2)
-            root.addChildNode(b)
-        }
-        var bars: [SCNNode] = []
-        if kind == .taxi {
-            let sign = SCNNode(geometry: SCNBox(width: 0.8, height: 0.25, length: 0.3, chamferRadius: 0.05))
-            sign.geometry?.firstMaterial = solid(.white, emissive: rgb(0.9, 0.9, 0.6))
-            sign.position = v3(0, 1.75, -0.2)
-            root.addChildNode(sign)
-        } else if kind == .police {
-            let stripe = SCNNode(geometry: SCNBox(width: 1.92, height: 0.2, length: 4.42, chamferRadius: 0.05))
-            stripe.geometry?.firstMaterial = solid(rgb(0.1, 0.25, 0.8))
-            stripe.position = v3(0, 0.75, 0)
-            root.addChildNode(stripe)
-            for s: CGFloat in [-1, 1] {
-                let b = SCNNode(geometry: SCNBox(width: 0.5, height: 0.2, length: 0.3, chamferRadius: 0))
-                b.geometry?.firstMaterial = solid(s < 0 ? rgb(0.9, 0.1, 0.1) : rgb(0.1, 0.2, 1.0), emissive: s < 0 ? rgb(1, 0, 0) : rgb(0, 0.2, 1))
-                b.position = v3(s * 0.3, 1.7, -0.2)
-                root.addChildNode(b)
-                bars.append(b)
-            }
-        }
-        return (root, bars)
-    }
+    let motors = MotorPool()
+    let beams = Headlights()
 
     func addVehicle(_ x: CGFloat, _ z: CGFloat, _ h: CGFloat, kind: VKind, color: NSColor? = nil) -> Vehicle {
         let palette: [NSColor] = [rgb(0.95, 0.95, 0.95), rgb(0.7, 0.72, 0.75), rgb(0.1, 0.1, 0.12), rgb(0.15, 0.3, 0.7), rgb(0.7, 0.12, 0.12), rgb(0.2, 0.5, 0.35)]
@@ -265,7 +245,7 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         case .police: col = rgb(0.95, 0.96, 0.98)
         case .civil: col = color ?? palette.randomElement()!
         }
-        let (n, bars) = buildCar(color: col, kind: kind)
+        let (n, bars) = motors.build(col,kind)
         scene.rootNode.addChildNode(n)
         let v = Vehicle(node: n, x: x, z: z, h: h, kind: kind)
         v.lightbar = bars
@@ -274,16 +254,16 @@ final class Game: NSObject, SCNSceneRendererDelegate {
 
     func spawnVehicles() {
         // player's taxi
-        let t = addVehicle(-30, -43.5, .pi / 2, kind: .taxi)
+        let t = addVehicle(-98, -45.2, .pi / 2, kind: .taxi)
         vehicles.append(t)
         // parked cars
         let parked: [(CGFloat, CGFloat, CGFloat, VKind)] = [
-            (-20, -52, 0, .civil), (10, -52, 0, .civil), (-100, -43.5, .pi / 2, .taxi), (110, -37, .pi / 2, .taxi),
-            (3, 60, 0, .civil), (-120, 150, 0, .taxi), (0, 210, 0, .civil), (240, 80, 0, .civil),
+            (-23, -49, .pi/2, .civil), (15, -49, .pi/2, .civil), (-145, -49, .pi/2, .taxi), (92, -49, .pi/2, .taxi),
+            (8.8, 60, 0, .civil), (-111.2, 150, 0, .taxi), (8.8, 210, 0, .civil), (248.8, 80, 0, .civil),
         ]
         for (x, z, h, k) in parked { vehicles.append(addVehicle(x, z, h, kind: k)) }
         // traffic
-        for i in 0..<26 { vehicles.append(makeTraffic(taxi: i % 4 == 0)) }
+        for i in 0..<32 { if let v = makeTraffic(taxi:i%4==0) { vehicles.append(v) } }
     }
 
     func loopRoute(i: Int, j: Int, clockwise: Bool) -> [CGPoint] {
@@ -304,20 +284,10 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         return out
     }
 
-    func makeTraffic(taxi: Bool) -> Vehicle {
-        let i = Int.random(in: 0..<4), j = Int.random(in: 0..<2)
-        let route = loopRoute(i: i, j: j, clockwise: Bool.random())
-        let k = Int.random(in: 0..<route.count)
-        let p = route[k], q = route[(k + 1) % route.count]
-        let t = CGFloat.random(in: 0.1...0.9)
-        let x = p.x + (q.x - p.x) * t, z = p.y + (q.y - p.y) * t
-        let h = atan2(q.x - p.x, q.y - p.y)
-        let v = addVehicle(x, z, h, kind: taxi ? .taxi : .civil)
-        v.route = route
-        v.ri = (k + 1) % route.count
-        v.cruise = CGFloat.random(in: 9...15)
-        v.speed = v.cruise
-        return v
+    func sidewalk(_ x: CGFloat,_ z: CGFloat) -> Bool {
+        if world.blocked(x,z) || world.roadZs.contains(where:{ abs(z-$0)<8.3 }) { return false }
+        if world.roadXs.contains(where:{ abs(x-$0)<8.3 && (z > -40 || abs($0)==240) }) { return false }
+        return true
     }
 
     func spawnPeds() {
@@ -327,9 +297,10 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         while peds.count < 70 && tries < 2000 {
             tries += 1
             let x = CGFloat.random(in: -280...280), z = CGFloat.random(in: -70...250)
-            if world.blocked(x, z) { continue }
+            if !sidewalk(x,z) || hypot(px-x,pz-z)<6 { continue }
             let (n, l, a) = humanoid(shirt: shirts.randomElement()!, pants: [rgb(0.15, 0.15, 0.2), rgb(0.3, 0.3, 0.35), rgb(0.5, 0.4, 0.3)].randomElement()!, skin: skins.randomElement()!, hair: rgb(0.05, 0.04, 0.04))
-            n.scale = v3(0.92, 0.92, 0.92)
+            let scale = CGFloat.random(in:0.9...1.05)
+            n.scale = v3(scale,scale,scale)
             n.position = v3(x, 0, z)
             scene.rootNode.addChildNode(n)
             peds.append(Pedestrian(node: n, legs: l, arms: a, x: x, z: z))
@@ -342,11 +313,11 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         while cash.count < 30 && tries < 2000 {
             tries += 1
             let x = CGFloat.random(in: -280...280), z = CGFloat.random(in: -70...235)
-            if world.blocked(x, z) { continue }
-            let n = SCNNode(geometry: SCNCylinder(radius: 0.8, height: 0.15))
+            if !sidewalk(x,z) || hypot(px-x,pz-z)<6 { continue }
+            let n = SCNNode(geometry: SCNCylinder(radius: 0.235, height: 0.04))
             n.geometry?.firstMaterial = m
             n.eulerAngles.x = .pi / 2
-            n.position = v3(x, 1.3, z)
+            n.position = v3(x, 0.72, z)
             n.runAction(.repeatForever(.rotateBy(x: 0, y: 0, z: .pi * 2, duration: 2)))
             scene.rootNode.addChildNode(n)
             cash.append((n, x, z, 0))
@@ -357,29 +328,21 @@ final class Game: NSObject, SCNSceneRendererDelegate {
     func newMission() {
         let here = CGPoint(x: car?.x ?? px, y: car?.z ?? pz)
         let sorted = landmarks.sorted { hypot($0.x - here.x, $0.z - here.y) < hypot($1.x - here.x, $1.z - here.y) }
-        let p = sorted[min(1, completed == 0 ? 0 : Int.random(in: 0...2))]
-        var d = landmarks.randomElement()!
+        let p = completed == 0 ? landmarks[0] : sorted[Int.random(in:1...2)]
+        var d = completed == 0 ? landmarks[1] : landmarks.randomElement()!
         while d.name == p.name { d = landmarks.randomElement()! }
         pickup = p; drop = d; missionStage = 0
         let dist = hypot(d.x - p.x, d.z - p.z)
         missionTime = 45 + dist / 11
         setMarker(p, color: rgb(0.2, 0.7, 1.0))
-        hud.toast("New fare: pick up at \(p.name)")
+
     }
 
     func setMarker(_ l: Landmark, color: NSColor) {
         markerNode.childNodes.forEach { $0.removeFromParentNode() }
-        let beam = SCNNode(geometry: SCNCylinder(radius: 3.5, height: 80))
-        let m = solid(color.withAlphaComponent(0.35), emissive: color)
-        m.transparency = 0.5
-        m.isDoubleSided = true
-        m.writesToDepthBuffer = false
-        beam.geometry?.firstMaterial = m
-        beam.position = v3(0, 40, 0)
-        markerNode.addChildNode(beam)
-        let ring = SCNNode(geometry: SCNTorus(ringRadius: 5, pipeRadius: 0.25))
+        let ring = SCNNode(geometry: SCNTorus(ringRadius: 3.1, pipeRadius: 0.045))
         ring.geometry?.firstMaterial = solid(color, emissive: color)
-        ring.position = v3(0, 0.3, 0)
+        ring.position = v3(0, 0.134, 0)
         markerNode.addChildNode(ring)
         markerNode.position = v3(l.x, 0, l.z)
     }
@@ -388,14 +351,14 @@ final class Game: NSObject, SCNSceneRendererDelegate {
 
     func updateMission(_ dt: CGFloat) {
         guard let t = target else { return }
-        missionTime -= dt
+        if car != nil || missionStage == 1 { missionTime -= dt }
         let cx = car?.x ?? px, cz = car?.z ?? pz
-        if hypot(cx - t.x, cz - t.z) < 7 && car != nil {
+        if hypot(cx - t.x, cz - t.z) < 6 && car != nil && abs(car!.speed) < 1.5 {
             if missionStage == 0 {
                 missionStage = 1
                 setMarker(drop!, color: rgb(1, 0.85, 0.15))
                 hud.toast("Passenger aboard. Drop off at \(drop!.name)")
-                NSSound(named: NSSound.Name("Pop"))?.play()
+                chime("Pop")
             } else {
                 let dist = hypot(drop!.x - pickup!.x, drop!.z - pickup!.z)
                 let bonus = Int(max(0, missionTime) * 2)
@@ -403,7 +366,7 @@ final class Game: NSObject, SCNSceneRendererDelegate {
                 money += fare
                 completed += 1
                 hud.toast("Fare complete: +$\(fare)")
-                NSSound(named: NSSound.Name("Glass"))?.play()
+                chime("Glass")
                 newMission()
             }
         } else if missionTime < 0 && missionStage == 1 {
@@ -419,12 +382,29 @@ final class Game: NSObject, SCNSceneRendererDelegate {
     // MARK: input
     func keyDown(_ code: UInt16) {
         if !started {
-            if code == 36 || code == 49 { started = true; hud.hideTitle() }
+            if code == 36 || code == 49 { started = true; hud.hideTitle(); hud.toastT = 0 }
             return
         }
+        if code == 53 {
+            paused.toggle()
+            keys.removeAll()
+            return
+        }
+        guard !paused else { return }
         keys.insert(code)
+        if code == 8 { hood.toggle(); hud.toast(hood ? "Hood camera" : "Chase camera") }
+        if code == 46 { muted.toggle(); hud.toast(muted ? "Sound off" : "Sound on") }
+        if code == 35 {
+            world.weather.raining.toggle()
+            hud.toast(world.weather.raining ? "Rain  ·  Allow extra braking distance" : "Rain clearing")
+        }
+        if code == 17 {
+            tod = tod < 7 ? 8 : (tod < 12 ? 12 : (tod < 18 ? 18.35 : (tod < 19.5 ? 21 : 6.75)))
+            applyTime()
+            hud.toast("Local time   "+clockString)
+        }
         if code == 3 { toggleVehicle() }
-        if code == 4 && hornCool <= 0 { NSSound(named: NSSound.Name("Funk"))?.play(); hornCool = 0.6 }
+        if code == 4 && !muted && hornCool <= 0 { hornCool = 0.6 }
         if code == 15 { respawn(msg: nil) }
     }
     func keyUp(_ code: UInt16) { keys.remove(code) }
@@ -438,8 +418,9 @@ final class Game: NSObject, SCNSceneRendererDelegate {
 
     func toggleVehicle() {
         if let c = car {
-            // exit
-            let rx = -cos(c.h), rz = sin(c.h)
+            guard abs(c.speed) < 2 else { hud.toast("Stop before getting out"); return }
+            c.slip = 0; c.steering = 0; c.roll = 0; c.pitch = 0; c.braking = false
+            let rx = cos(c.h), rz = -sin(c.h)
             px = c.x + rx * 3; pz = c.z + rz * 3
             _ = world.push(&px, &pz, r: 0.5)
             ph = c.h
@@ -449,7 +430,7 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         } else {
             var best: Vehicle?
             var bd: CGFloat = 5
-            for v in vehicles {
+            for v in vehicles where abs(v.speed) < 2 {
                 let d = hypot(v.x - px, v.z - pz)
                 if d < bd { bd = d; best = v }
             }
@@ -459,10 +440,16 @@ final class Game: NSObject, SCNSceneRendererDelegate {
                     raiseWanted(1, "Carjacking!")
                 }
                 car = v
+                camYaw = v.h; lastCamInput = 99
                 player.isHidden = true
                 v.speed = 0
             }
         }
+    }
+
+    func chime(_ name: String) {
+        guard !muted, audio != nil else { return }
+        DispatchQueue.main.async { NSSound(named:NSSound.Name(name))?.play() }
     }
 
     func raiseWanted(_ n: Int, _ msg: String) {
@@ -472,45 +459,29 @@ final class Game: NSObject, SCNSceneRendererDelegate {
     }
 
     func respawn(msg: String?) {
-        if let c = car { c.speed = 0; c.x = -30; c.z = -43.5; c.h = .pi / 2; c.sync() }
-        else { px = -40; pz = -58 }
+        if let c = car { c.speed = 0; c.x = -98; c.z = -45.2; c.steering = 0; c.slip = 0; c.roll = 0; c.pitch = 0; c.h = .pi / 2; c.sync() }
+        else { px = -99; pz = -48.8 }
         if let m = msg { hud.toast(m) }
     }
 
     // MARK: time of day
     func applyTime() {
-        let e = sin((tod - 6) / 24 * 2 * .pi)    // -1..1, sun elevation
-        let day = max(0, e)
-        let dusk = max(0, 1 - abs(e) * 5)
-        let night: CGFloat = min(1, max(0, 1 - (e + 0.1) * 5))
-        let skyDay = rgb(0.45, 0.72, 0.95), skyNight = rgb(0.02, 0.03, 0.09), skyDusk = rgb(1.0, 0.5, 0.3)
-        func mix(_ a: NSColor, _ b: NSColor, _ t: CGFloat) -> NSColor {
-            let t = min(1, max(0, t))
-            return rgb(a.redComponent * (1 - t) + b.redComponent * t, a.greenComponent * (1 - t) + b.greenComponent * t, a.blueComponent * (1 - t) + b.blueComponent * t)
-        }
-        var sky = mix(skyNight, skyDay, min(1, max(0, (e + 0.15) * 3)))
-        sky = mix(sky, skyDusk, dusk * 0.8)
-        scene.background.contents = sky
-        scene.fogColor = sky
-        sun.light?.intensity = 60 + 1300 * day
-        sun.light?.color = mix(rgb(1, 1, 1), rgb(1, 0.6, 0.35), dusk)
-        ambient.light?.intensity = 420 + 450 * day
-        ambient.light?.color = mix(rgb(0.45, 0.5, 0.8), rgb(1, 1, 1), day)
-        // sun direction: east->west arc
-        let az = (tod - 6) / 12 * .pi
-        let elev = max(0.12, e) * 1.2
-        sun.eulerAngles = v3(-elev, -az + .pi / 2, 0)
-        for m in world.nightMaterials { m.emission.intensity = night * 1.0 }
+        world.atmosphere.update(tod, world, sun, ambient)
     }
 
     // MARK: main loop
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
-        let dt = lastT == 0 ? 0.016 : CGFloat(min(0.05, time - lastT))
+        let dt = lastT == 0 ? 0.016 : CGFloat(max(0,min(0.05, time - lastT)))
         lastT = time
+        frames += 1
+        readControls()
+        audio?.update(self)
+        if paused { hud.update(game:self,dt:0); return }
         if !started {
-            camYaw += dt * 0.15
-            camPitch = 0.25
-            placeCamera(dt, title: true)
+            let drift = CGFloat(sin(time*0.086))*9
+            camNode.position = v3(-19+drift,10,-92)
+            camNode.look(at:v3(130,34,-202),up:v3(0,1,0),localFront:v3(0,0,-1))
+            world.atmosphere.sky.position = camNode.position
             return
         }
         tod += dt * 0.03
@@ -527,34 +498,57 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         updatePickups(dt)
         updateMission(dt)
         updateGantries()
-        placeCamera(dt, title: false)
+        world.weather.update(self,dt:dt)
+        beams.follow(car,night:max(world.weather.wetness*0.56,world.atmosphere.night))
+        for v in vehicles + police where hypot(v.x-px,v.z-pz) < 100 {
+            v.animate(dt,night:world.atmosphere.night)
+        }
+        placeCamera(dt)
 
         // sun follows player for shadow coverage
         let fx = car?.x ?? px, fz = car?.z ?? pz
-        let dir = v3(-sin(sun.eulerAngles.y) * cos(sun.eulerAngles.x), 0, 0)
-        _ = dir
         let back = sun.presentation.worldFront
         sun.position = v3(fx - back.x * 150, -back.y * 150, fz - back.z * 150)
 
-        hud.update(game: self)
+        hud.update(game:self,dt:dt)
     }
 
-    func placeCamera(_ dt: CGFloat, title: Bool) {
+    func placeCamera(_ dt: CGFloat) {
         let tx: CGFloat, tz: CGFloat, ty: CGFloat
-        if title { tx = -70; tz = -60; ty = 12 } else {
-            tx = car?.x ?? px; tz = car?.z ?? pz; ty = car != nil ? 1.5 : 1.8
+        tx = car?.x ?? px; tz = car?.z ?? pz; ty = car != nil ? 0.93 : 0.86
+        if let c = car, hood {
+            camYaw = c.h
+            let (dx,dz) = c.fwd
+            camNode.position = v3(tx+dx*1.04,1.39,tz+dz*1.04)
+            camNode.look(at:v3(tx+dx*15,0.45,tz+dz*15),up:v3(0,1,0),localFront:v3(0,0,-1))
+            world.atmosphere.sky.position = camNode.position
+            return
         }
-        if let c = car, lastCamInput > 1.5, !title {
+        if let c = car, lastCamInput > 1.5 {
             let d = wrapAngle(c.h - camYaw)
             camYaw += d * min(1, dt * (1.5 + abs(c.speed) * 0.05))
         }
-        let dist = title ? 50 : (car != nil ? 13 + abs(car!.speed) * 0.12 : 8.5)
+        let dist = car != nil ? 7.6 + abs(car!.speed) * 0.056 : 5.7
+        let fov = 54 + min(9,abs(car?.speed ?? 0)*0.32)
+        if let camera = camNode.camera { camera.fieldOfView += (fov-camera.fieldOfView)*min(1,dt*3) }
         camDist += (dist - camDist) * min(1, dt * 4)
+        let dx = -sin(camYaw), dz = -cos(camYaw)
+        for box in world.colliders where box.minX != world.water.minX || box.maxX != world.water.maxX {
+            let nx = abs(dx) < 0.00001 ? 0.00001 : dx
+            let nz = abs(dz) < 0.00001 ? 0.00001 : dz
+            let x1 = (box.minX-0.34-tx)/nx, x2 = (box.maxX+0.34-tx)/nx
+            let z1 = (box.minZ-0.34-tz)/nz, z2 = (box.maxZ+0.34-tz)/nz
+            let enter = max(min(x1,x2),min(z1,z2))
+            if enter > 0 && enter < min(max(x1,x2),max(z1,z2)) {
+                camDist = min(camDist,max(0.45,enter))
+            }
+        }
         let horiz = cos(camPitch) * camDist
         let cx = tx - sin(camYaw) * horiz
         let cz = tz - cos(camYaw) * horiz
-        let cy = ty + sin(camPitch) * camDist + 1.0
+        let cy = ty + sin(camPitch) * camDist + (car == nil ? 0.72 : 1.38)
         camNode.position = v3(cx, cy, cz)
+        world.atmosphere.sky.position = camNode.position
         camNode.look(at: v3(tx, ty + 0.5, tz), up: v3(0, 1, 0), localFront: v3(0, 0, -1))
     }
 
@@ -579,19 +573,19 @@ final class Game: NSObject, SCNSceneRendererDelegate {
                 let rx = -cos(camYaw), rz = sin(camYaw)
                 var mx = fx * fwd + rx * str, mz = fz * fwd + rz * str
                 let l = hypot(mx, mz); mx /= l; mz /= l
-                let spd: CGFloat = shift ? 10.5 : 5.6
+                let spd: CGFloat = shift ? 5.7 : 2.1
                 px += mx * spd * dt
                 pz += mz * spd * dt
                 let th = atan2(mx, mz)
                 ph += wrapAngle(th - ph) * min(1, dt * 12)
-                walkPhase += dt * (shift ? 14 : 9)
+                walkPhase += dt * (shift ? 11 : 6.7)
             }
             _ = world.push(&px, &pz, r: 0.5)
             player.position = v3(px, 0, pz)
             player.eulerAngles.y = ph
-            let sw = moving ? sin(walkPhase) * 0.8 : 0
-            pLegs[0].eulerAngles.x = sw; pLegs[1].eulerAngles.x = -sw
-            pArms[0].eulerAngles.x = -sw; pArms[1].eulerAngles.x = sw
+            gait += ((moving ? 1 : 0)-gait)*min(1,dt*10)
+            player.position.y = world.groundHeight(px,pz) + gait*0.034*abs(sin(walkPhase))
+            stridePose(pLegs,pArms,phase:walkPhase,weight:gait,running:shift)
         }
     }
 
@@ -604,29 +598,39 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         if down(2) { steer -= 1 }
         let brake = down(49)
         let maxSpeed: CGFloat = c.kind == .taxi ? 36 : 38
-        if thr > 0 {
-            c.speed += (c.speed < 0 ? 40 : 20) * dt
-        } else if thr < 0 {
-            c.speed -= (c.speed > 0 ? 34 : 12) * dt
-        } else {
-            let drag: CGFloat = 7 * dt
-            if abs(c.speed) < drag { c.speed = 0 } else { c.speed -= drag * (c.speed > 0 ? 1 : -1) }
+        let old = c.speed
+        let speed = abs(old)
+        let braking = thr*old < 0 || brake
+        func slow(_ rate: CGFloat) -> CGFloat {
+            (old < 0 ? -1 : 1)*max(0,speed-rate*dt)
         }
-        if brake {
-            let d: CGFloat = 45 * dt
-            if abs(c.speed) < d { c.speed = 0 } else { c.speed -= d * (c.speed > 0 ? 1 : -1) }
-        }
-        c.speed = min(maxSpeed, max(-10, c.speed))
-        let grip = min(1, abs(c.speed) / 6)
-        let rate: CGFloat = 1.7 - min(1.0, abs(c.speed) / 50)
-        c.h += steer * rate * grip * dt * (c.speed >= 0 ? 1 : -1) * (brake ? 1.4 : 1)
+        let grip = 1-world.weather.wetness*0.24
+        if brake { c.speed = slow(9.1*grip) }
+        else if braking { c.speed = slow(12.6*grip) }
+        else if thr > 0 { c.speed += (6.4 - speed*0.128)*dt }
+        else if thr < 0 { c.speed -= 4.5*dt }
+        else { c.speed = slow(0.82 + speed*speed*0.0019) }
+        c.speed = min(maxSpeed,max(-8,c.speed))
+        c.braking = braking
+        // Bicycle steering model. Reduce steering lock with speed, then
+        // damp the lateral motion independently when the handbrake releases.
+        let lock = 0.56 / (1 + 0.009*speed*speed)
+        c.steering += (steer*lock-c.steering)*(1-exp(-dt*(steer == 0 ? 13 : 8)))
+        let yawRate = c.speed/2.794 * tan(c.steering) * (brake ? 1.62 : 1)
+        c.h = wrapAngle(c.h+yawRate*dt)
+        let drift = brake ? -yawRate*speed*0.32 : -yawRate*speed*0.025
+        c.slip += (drift-c.slip)*(1-exp(-dt*(brake ? 3 : 7)*grip))
+        let lateral = c.speed*yawRate
+        c.roll += (min(0.069,max(-0.069,lateral*0.004))-c.roll)*(1-exp(-dt*7))
+        let load = min(0.046,max(-0.035,(old-c.speed)/max(dt,0.001)*0.004))
+        c.pitch += (load-c.pitch)*(1-exp(-dt*7))
         moveVehicle(c, dt, isPlayer: true)
     }
 
     func moveVehicle(_ c: Vehicle, _ dt: CGFloat, isPlayer: Bool) {
         let f = c.fwd
-        c.x += f.0 * c.speed * dt
-        c.z += f.1 * c.speed * dt
+        c.x += (f.0 * c.speed + f.1*c.slip) * dt
+        c.z += (f.1 * c.speed - f.0*c.slip) * dt
         // collision: two circles
         for off: CGFloat in [1.35, -1.35] {
             var ox = c.x + f.0 * off, oz = c.z + f.1 * off
@@ -635,7 +639,7 @@ final class Game: NSObject, SCNSceneRendererDelegate {
                 c.x += ox - bx; c.z += oz - bz
                 if abs(c.speed) > 8 && isPlayer && c.hitCooldown <= 0 {
                     c.hitCooldown = 0.5
-                    NSSound(named: NSSound.Name("Basso"))?.play()
+                    chime("Basso")
                 }
                 c.speed *= 0.6
             }
@@ -644,11 +648,27 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         // vehicle vs vehicle
         for o in vehicles + police where o !== c {
             let dx = c.x - o.x, dz = c.z - o.z
-            let d = hypot(dx, dz)
-            if d < 3.0 && d > 0.01 {
-                let push = (3.0 - d) / 2
+            if abs(dx)>5 || abs(dz)>5 { continue }
+            var delta = CGPoint(x:dx,y:dz)
+            // Resolve the closest pair of points on two centreline capsules.
+            let of = o.fwd
+            for a: CGFloat in [-1.27,1.27] {
+                let u = dx+a*f.0, v = dz+a*f.1
+                let b = max(-1.27,min(1.27,u*of.0+v*of.1))
+                let candidate = CGPoint(x:u-b*of.0,y:v-b*of.1)
+                if candidate.distance(to:.zero)<delta.distance(to:.zero) { delta = candidate }
+                let x = dx-a*of.0, z = dz-a*of.1
+                let t = max(-1.27,min(1.27,-x*f.0-z*f.1))
+                let other = CGPoint(x:x+t*f.0,y:z+t*f.1)
+                if other.distance(to:.zero)<delta.distance(to:.zero) { delta = other }
+            }
+            let d = delta.distance(to:.zero)
+            if d < 1.93 && d > 0.001 {
+                let dx = delta.x, dz = delta.y
+                let push = (1.93 - d) / 2
                 c.x += dx / d * push; c.z += dz / d * push
                 o.x -= dx / d * push; o.z -= dz / d * push
+                o.sync()
                 if isPlayer && abs(c.speed) > 5 {
                     if o.kind == .police { raiseWanted(max(wanted, 2), "Rammed a police car!") }
                     else if wanted < 1 && o.hitCooldown <= 0 { raiseWanted(1, "Reckless driving!") }
@@ -661,42 +681,11 @@ final class Game: NSObject, SCNSceneRendererDelegate {
         c.sync()
     }
 
-    func updateTraffic(_ dt: CGFloat) {
-        for v in vehicles where v !== car && !v.route.isEmpty {
-            let t = v.route[v.ri]
-            let dx = t.x - v.x, dz = t.y - v.z
-            if hypot(dx, dz) < 4 { v.ri = (v.ri + 1) % v.route.count }
-            let want = atan2(dx, dz)
-            v.h += wrapAngle(want - v.h) * min(1, dt * 2.6)
-            // look ahead
-            var blocked = false
-            let f = v.fwd
-            for o in vehicles + police where o !== v {
-                let ox = o.x - v.x, oz = o.z - v.z
-                let along = ox * f.0 + oz * f.1
-                let side = abs(ox * f.1 - oz * f.0)
-                if along > 0 && along < 11 && side < 2.6 { blocked = true; break }
-            }
-            if !blocked {
-                for p in peds where p.downT <= 0 {
-                    let ox = p.x - v.x, oz = p.z - v.z
-                    let along = ox * f.0 + oz * f.1
-                    let side = abs(ox * f.1 - oz * f.0)
-                    if along > 0 && along < 8 && side < 2.0 { blocked = true; break }
-                }
-            }
-            if v.hitCooldown > 0 { blocked = true; v.hitCooldown -= dt }
-            if blocked { v.speed = max(0, v.speed - 30 * dt); v.blockedT += dt } else { v.speed = min(v.cruise, v.speed + 8 * dt); v.blockedT = 0 }
-            if v.blockedT > 8 { v.blockedT = 0; v.speed = 3 }
-            v.x += f.0 * v.speed * dt
-            v.z += f.1 * v.speed * dt
-            v.sync()
-        }
-    }
-
     func updatePeds(_ dt: CGFloat) {
         let carSpeed = abs(car?.speed ?? 0)
         for p in peds {
+            let nearby = hypot(px-p.x,pz-p.z) < 105
+            if p.node.isHidden == nearby { p.node.isHidden = !nearby }
             if p.downT > 0 {
                 p.downT -= dt
                 p.node.eulerAngles.x = min(.pi / 2, p.node.eulerAngles.x + dt * 6)
@@ -705,22 +694,27 @@ final class Game: NSObject, SCNSceneRendererDelegate {
                 continue
             }
             if hypot(p.tx - p.x, p.tz - p.z) < 1 || Int.random(in: 0..<400) == 0 {
-                p.tx = p.x + CGFloat.random(in: -25...25)
-                p.tz = p.z + CGFloat.random(in: -25...25)
+                for _ in 0..<18 {
+                    let x = p.x+CGFloat.random(in:-22...22), z = p.z+CGFloat.random(in:-22...22)
+                    if abs(x)<288 && abs(z)<284 && sidewalk(x,z) && sidewalk((x+p.x)/2,(z+p.z)/2) {
+                        p.tx = x; p.tz = z; break
+                    }
+                }
             }
             let dx = p.tx - p.x, dz = p.tz - p.z
             let l = hypot(dx, dz)
             if l > 0.1 {
                 var nx = p.x + dx / l * 1.9 * dt, nz = p.z + dz / l * 1.9 * dt
-                _ = world.push(&nx, &nz, r: 0.4)
+                if world.push(&nx,&nz,r:0.4) || !sidewalk(nx,nz) {
+                    p.tx = p.x; p.tz = p.z
+                    continue
+                }
                 p.x = nx; p.z = nz
                 p.node.eulerAngles.y = atan2(dx, dz)
                 p.phase += dt * 6
-                let sw = sin(p.phase) * 0.6
-                p.legs[0].eulerAngles.x = sw; p.legs[1].eulerAngles.x = -sw
-                p.arms[0].eulerAngles.x = -sw; p.arms[1].eulerAngles.x = sw
+                if nearby { stridePose(p.legs,p.arms,phase:p.phase,weight:0.84,running:false) }
             }
-            p.node.position = v3(p.x, 0, p.z)
+            p.node.position = v3(p.x,world.groundHeight(p.x,p.z),p.z)
             if let c = car, carSpeed > 7 {
                 if hypot(c.x - p.x, c.z - p.z) < 2.4 {
                     p.downT = 2.5
@@ -738,7 +732,7 @@ final class Game: NSObject, SCNSceneRendererDelegate {
     func respawnPed(_ p: Pedestrian) {
         for _ in 0..<50 {
             let x = CGFloat.random(in: -280...280), z = CGFloat.random(in: -70...250)
-            if !world.blocked(x, z) && hypot(x - px, z - pz) > 40 {
+            if sidewalk(x,z) && hypot(x - px, z - pz) > 40 {
                 p.x = x; p.z = z; p.tx = x; p.tz = z
                 p.node.eulerAngles.x = 0
                 p.node.position = v3(x, 0, z)
@@ -772,7 +766,6 @@ final class Game: NSObject, SCNSceneRendererDelegate {
                 if hypot(cand.0 - tx, cand.1 - tz) > 90 && !world.blocked(cand.0, cand.1) { sx = cand.0; sz = cand.1; break }
             }
             let p = addVehicle(sx, sz, 0, kind: .police)
-            p.chasing = true
             police.append(p)
         }
         while police.count > desired || (wanted == 0 && !police.isEmpty) {
@@ -804,7 +797,7 @@ final class Game: NSObject, SCNSceneRendererDelegate {
                 wanted = 0; heat = 0
                 respawn(msg: "BUSTED! Fined $\(fine). Back to Merlion Park.")
                 if car != nil { toggleVehicle() }
-                px = -40; pz = -58
+                px = -99; pz = -48.8
             }
         } else { bustT = max(0, bustT - dt) }
     }
@@ -822,7 +815,7 @@ final class Game: NSObject, SCNSceneRendererDelegate {
                 cash[i].respawn = 45
                 money += 50
                 hud.toast("+$50 (kopi money)")
-                NSSound(named: NSSound.Name("Tink"))?.play()
+                chime("Tink")
             }
         }
     }
@@ -837,7 +830,7 @@ final class Game: NSObject, SCNSceneRendererDelegate {
                     let fee = 2
                     money = max(0, money - fee)
                     hud.toast("ERP gantry: charged $\(fee).00")
-                    NSSound(named: NSSound.Name("Morse"))?.play()
+                    chime("Morse")
                 }
             } else if !inside { erpInside.remove(i) }
         }

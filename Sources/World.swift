@@ -20,6 +20,15 @@ enum BlockKind { case cbd, hdb, shop, park, mid, hawker, hotel }
 
 final class World {
     let scene = SCNScene()
+    let atmosphere = Atmosphere()
+    let signals = Signals()
+    let weather = Weather()
+    var nightOverlays: [SCNMaterial] = []
+    lazy var aggregate = grain(rgb(0.23,0.24,0.25),50,size:1024)
+    lazy var roadArt = roadTexture(aggregate)
+    lazy var pavement = paving(rgb(0.63,0.62,0.59))
+    lazy var granite = paving(rgb(0.71,0.68,0.6))
+    lazy var lawn = paving(rgb(0.29,0.45,0.19),grass:true)
     var colliders: [Box] = []
     var nightMaterials: [SCNMaterial] = []
     var facades: [String: Facade] = [:]
@@ -104,6 +113,13 @@ final class World {
             m.emission.contents = f.emission
             m.emission.intensity = 0.0
             m.lightingModel = .blinn
+            m.diffuse.mipFilter = .linear
+            m.emission.mipFilter = .linear
+            m.diffuse.maxAnisotropy = 4
+            if style.hasPrefix("glass") {
+                m.specular.contents = rgb(0.37,0.43,0.49)
+                m.shininess = 0.32
+            }
             let t = SCNMatrix4MakeScale(max(1, (across / f.tileW).rounded()), max(1, (h / f.tileH).rounded()), 1)
             m.diffuse.contentsTransform = t
             m.emission.contentsTransform = t
@@ -125,46 +141,43 @@ final class World {
             scene.rootNode.addChildNode(ac)
         }
         if collide {
+            if style.hasPrefix("shop") || (cz > -40 && (style.hasPrefix("glass") || style == "concrete")) {
+                entrances(cx,cz,w,d,style)
+            }
             let b = Box(minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2)
             addCollider(b); buildingBoxes.append(b)
         }
         return n
     }
 
+    lazy var palmModel = makePalm()
     func palm(_ x: CGFloat, _ z: CGFloat) {
-        let trunkH = CGFloat.random(in: 6...10)
-        let trunk = SCNNode(geometry: SCNCylinder(radius: 0.3, height: trunkH))
-        trunk.geometry?.firstMaterial = solid(rgb(0.45, 0.33, 0.2))
-        trunk.position = v3(x, trunkH / 2, z)
-        scene.rootNode.addChildNode(trunk)
-        for i in 0..<6 {
-            let leaf = SCNNode(geometry: SCNBox(width: 0.5, height: 0.1, length: 4.2, chamferRadius: 0))
-            leaf.geometry?.firstMaterial = solid(rgb(0.15, 0.5, 0.2))
-            let a = CGFloat(i) * .pi / 3
-            leaf.pivot = SCNMatrix4MakeTranslation(0, 0, -2.1)
-            leaf.position = v3(x, trunkH, z)
-            leaf.eulerAngles = v3(0.5, a, 0)
-            scene.rootNode.addChildNode(leaf)
-        }
+        let n = palmModel.clone()
+        let scale = 0.93+0.17*cos(x+z)
+        n.scale = v3(scale,scale,scale)
+        n.position = v3(x,0,z)
+        n.eulerAngles.y = x
+        scene.rootNode.addChildNode(n)
+        scene.rootNode.patch(5,5,contactShadow,x,0.052,z)
         addCollider(Box(minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5))
     }
 
+    lazy var rainTree = makeRainTree()
     func tree(_ x: CGFloat, _ z: CGFloat) {
-        let h = CGFloat.random(in: 3...5)
-        let trunk = SCNNode(geometry: SCNCylinder(radius: 0.35, height: h))
-        trunk.geometry?.firstMaterial = solid(rgb(0.35, 0.25, 0.15))
-        trunk.position = v3(x, h / 2, z)
-        scene.rootNode.addChildNode(trunk)
-        let crown = SCNNode(geometry: SCNSphere(radius: CGFloat.random(in: 2.4...3.6)))
-        crown.geometry?.firstMaterial = solid(rgb(0.12, CGFloat.random(in: 0.4...0.55), 0.18))
-        crown.position = v3(x, h + 1.5, z)
-        scene.rootNode.addChildNode(crown)
+        let n = rainTree.clone()
+        let k = 0.91+0.14*sin(x*2+z)
+        n.position = v3(x,0,z)
+        n.scale = v3(k,k,k)
+        n.eulerAngles.y = z
+        scene.rootNode.addChildNode(n)
+        scene.rootNode.patch(10,9,contactShadow,x,0.05,z)
         addCollider(Box(minX: x - 0.5, maxX: x + 0.5, minZ: z - 0.5, maxZ: z + 0.5))
     }
 
     func groundPatch(_ b: Box, color: NSColor, y: CGFloat = 0.02) {
         let p = SCNPlane(width: b.maxX - b.minX, height: b.maxZ - b.minZ)
-        p.firstMaterial = solid(color)
+        let grass = color.greenComponent > color.redComponent
+        p.firstMaterial = tile(grass ? lawn : (y == 0.03 ? granite : pavement),p.width/8,p.height/7)
         let n = SCNNode(geometry: p)
         n.eulerAngles.x = -.pi / 2
         n.position = v3((b.minX + b.maxX) / 2, y, (b.minZ + b.maxZ) / 2)
@@ -184,10 +197,8 @@ final class World {
 
         // bay
         let w = SCNPlane(width: water.maxX - water.minX, height: water.maxZ - water.minZ)
-        let wm = solid(rgb(0.08, 0.28, 0.45), shiny: true)
-        wm.specular.contents = rgb(0.9, 0.95, 1.0)
-        wm.shininess = 1.0
-        w.firstMaterial = wm
+        scene.rootNode.addChildNode(atmosphere.sky)
+        w.firstMaterial = atmosphere.sea
         let wn = SCNNode(geometry: w)
         wn.eulerAngles.x = -.pi / 2
         wn.position = v3((water.minX + water.maxX) / 2, 0.0, (water.minZ + water.maxZ) / 2)
@@ -195,49 +206,14 @@ final class World {
         addCollider(water)
 
         buildRoads()
+        signals.build(self)
         buildBlocks()
         buildLandmarks()
+        waterfront()
         buildMRT()
         buildGantries()
         buildOuterTrees()
-    }
-
-    func roadNode(length: CGFloat, vertical: Bool, y: CGFloat) -> SCNNode {
-        let p = SCNPlane(width: length, height: roadHalf * 2)
-        let m = SCNMaterial()
-        m.diffuse.contents = roadTexture()
-        m.lightingModel = .lambert
-        m.diffuse.wrapS = .repeat
-        m.diffuse.contentsTransform = SCNMatrix4MakeScale(length / 16, 1, 1)
-        p.firstMaterial = m
-        let pn = SCNNode(geometry: p)
-        pn.eulerAngles.x = -.pi / 2
-        let parent = SCNNode()
-        parent.addChildNode(pn)
-        parent.position.y = y
-        if vertical { parent.eulerAngles.y = .pi / 2 }
-        return parent
-    }
-
-    func buildRoads() {
-        for z in roadZs {
-            let r = roadNode(length: 600, vertical: false, y: 0.06)
-            r.position = v3(0, 0.06, z)
-            scene.rootNode.addChildNode(r)
-        }
-        for x in roadXs {
-            let z0: CGFloat = (x == -240 || x == 240) ? -300 : -40
-            let len = 300 - z0 - 10
-            let r = roadNode(length: len, vertical: true, y: 0.08)
-            r.position = v3(x, 0.08, z0 + len / 2 - 0)
-            scene.rootNode.addChildNode(r)
-        }
-        // intersections
-        for x in roadXs { for z in roadZs {
-            groundPatch(Box(minX: x - roadHalf, maxX: x + roadHalf, minZ: z - roadHalf, maxZ: z + roadHalf), color: rgb(0.17, 0.17, 0.19), y: 0.1)
-        } }
-        // promenade along the bay
-        groundPatch(Box(minX: -150, maxX: 150, minZ: -75, maxZ: -47), color: rgb(0.75, 0.72, 0.65), y: 0.03)
+        distantCity()
     }
 
     func buildBlocks() {
@@ -360,81 +336,12 @@ final class World {
         marinaBaySands(); merlion(); supertrees(); flyer(); esplanade(); helix()
     }
 
-    func marinaBaySands() {
-        for i in 0..<3 {
-            let x = 160 + CGFloat(i) * 24
-            let t = building(x, -115, 16, 30, 95 - CGFloat(i == 1 ? 0 : 3), "glass2")
-            t.eulerAngles.y = 0
-        }
-        let deck = SCNNode(geometry: SCNBox(width: 74, height: 4, length: 22, chamferRadius: 1.5))
-        deck.geometry?.firstMaterial = solid(rgb(0.78, 0.8, 0.82), shiny: true)
-        deck.position = v3(184, 97, -115)
-        scene.rootNode.addChildNode(deck)
-        let tip = SCNNode(geometry: SCNCone(topRadius: 0, bottomRadius: 5, height: 20))
-        tip.geometry?.firstMaterial = deck.geometry?.firstMaterial
-        tip.eulerAngles.z = .pi / 2
-        tip.position = v3(228, 97, -115)
-        scene.rootNode.addChildNode(tip)
-        let pool = SCNNode(geometry: SCNBox(width: 40, height: 0.5, length: 6, chamferRadius: 0))
-        pool.geometry?.firstMaterial = solid(rgb(0.3, 0.8, 0.95), emissive: rgb(0.1, 0.4, 0.5))
-        pool.position = v3(180, 99.3, -115)
-        scene.rootNode.addChildNode(pool)
-        let trees = SCNNode(geometry: SCNBox(width: 10, height: 1.5, length: 5, chamferRadius: 0))
-        trees.geometry?.firstMaterial = solid(rgb(0.2, 0.55, 0.25))
-        trees.position = v3(210, 99.5, -115)
-        scene.rootNode.addChildNode(trees)
-        // casino/expo podium
-        building(195, -75, 60, 14, 12, "concrete")
-    }
-
-    func merlion() {
-        let pierBox = Box(minX: -85, maxX: -55, minZ: -88, maxZ: -75)
-        let pier = SCNNode(geometry: SCNBox(width: 30, height: 1.2, length: 13, chamferRadius: 0))
-        pier.geometry?.firstMaterial = solid(rgb(0.75, 0.72, 0.65))
-        pier.position = v3(-70, 0.6, -81.5)
-        scene.rootNode.addChildNode(pier)
-        let white = solid(rgb(0.92, 0.93, 0.95), shiny: true)
-        let body = SCNNode(geometry: SCNCone(topRadius: 2.4, bottomRadius: 4.4, height: 11))
-        body.geometry?.firstMaterial = white
-        body.position = v3(-70, 7, -82)
-        scene.rootNode.addChildNode(body)
-        let head = SCNNode(geometry: SCNSphere(radius: 3.2))
-        head.geometry?.firstMaterial = white
-        head.position = v3(-70, 14, -81)
-        scene.rootNode.addChildNode(head)
-        let mane = SCNNode(geometry: SCNTorus(ringRadius: 3.2, pipeRadius: 0.8))
-        mane.geometry?.firstMaterial = white
-        mane.position = v3(-70, 14, -81.5)
-        mane.eulerAngles.x = .pi / 2
-        scene.rootNode.addChildNode(mane)
-        let jet = SCNNode(geometry: SCNCylinder(radius: 0.5, height: 12))
-        jet.geometry?.firstMaterial = solid(rgb(0.7, 0.9, 1.0), emissive: rgb(0.2, 0.4, 0.5))
-        jet.eulerAngles.x = .pi / 2.8
-        jet.position = v3(-70, 9, -91)
-        scene.rootNode.addChildNode(jet)
-        addCollider(Box(minX: -75, maxX: -65, minZ: -87, maxZ: -77))
-        _ = pierBox
-    }
-
     func supertrees() {
-        let base = (x: CGFloat(-200), z: CGFloat(-170))
         groundPatch(Box(minX: -235, maxX: -150, minZ: -230, maxZ: -110), color: rgb(0.2, 0.5, 0.25), y: 0.02)
         let spots: [(CGFloat, CGFloat, CGFloat)] = [(-210, -150, 38), (-190, -170, 46), (-170, -145, 32), (-215, -195, 30), (-185, -210, 40), (-165, -190, 34)]
         for (x, z, h) in spots {
-            let trunk = SCNNode(geometry: SCNCylinder(radius: 1.4, height: h))
-            trunk.geometry?.firstMaterial = solid(rgb(0.35, 0.28, 0.25))
-            trunk.position = v3(x, h / 2, z)
-            scene.rootNode.addChildNode(trunk)
-            let canopy = SCNNode(geometry: SCNCone(topRadius: 10, bottomRadius: 1.5, height: 9))
-            let m = solid(rgb(0.35, 0.55, 0.3), emissive: rgb(0.8, 0.2, 0.7))
-            m.emission.intensity = 0
-            nightMaterials.append(m)
-            canopy.geometry?.firstMaterial = m
-            canopy.position = v3(x, h + 2, z)
-            scene.rootNode.addChildNode(canopy)
-            addCollider(Box(minX: x - 2, maxX: x + 2, minZ: z - 2, maxZ: z + 2))
+            gardenTower(x,z,h)
         }
-        _ = base
         // conservatory domes
         for i in 0..<2 {
             let dome = SCNNode(geometry: SCNSphere(radius: 12))
@@ -447,7 +354,7 @@ final class World {
     }
 
     func flyer() {
-        let c = (x: CGFloat(190), z: CGFloat(-230))
+        let c = (x: CGFloat(189), z: CGFloat(-259))
         let hubY: CGFloat = 40
         let wheel = SCNNode()
         let ring = SCNNode(geometry: SCNTorus(ringRadius: 32, pipeRadius: 0.6))
@@ -460,6 +367,7 @@ final class World {
             let pod = SCNNode(geometry: SCNBox(width: 3, height: 2.4, length: 3, chamferRadius: 0.6))
             pod.geometry?.firstMaterial = solid(rgb(0.7, 0.85, 0.95), emissive: rgb(0.2, 0.3, 0.4), shiny: true)
             pod.position = v3(cos(a) * 32, sin(a) * 32, 0)
+            pod.runAction(.repeatForever(.rotateBy(x:0,y:0,z:2 * .pi,duration:240)))
             wheel.addChildNode(pod)
             let spoke = SCNNode(geometry: SCNBox(width: 0.15, height: 32, length: 0.15, chamferRadius: 0))
             spoke.geometry?.firstMaterial = wm
@@ -469,7 +377,6 @@ final class World {
         }
         wheel.position = v3(c.x, hubY, c.z)
         wheel.runAction(.repeatForever(.rotateBy(x: 0, y: 0, z: -.pi * 2, duration: 240)))
-        // keep pods roughly level is skipped; fine for a distant landmark
         scene.rootNode.addChildNode(wheel)
         for s: CGFloat in [-1, 1] {
             let leg = SCNNode(geometry: SCNBox(width: 1.4, height: 46, length: 1.4, chamferRadius: 0))
@@ -497,29 +404,6 @@ final class World {
         }
     }
 
-    func helix() {
-        // Helix-style pedestrian bridge across the south shore, purely visual
-        let m = solid(rgb(0.78, 0.8, 0.82), shiny: true)
-        for i in 0..<2 {
-            let tube = SCNNode(geometry: SCNTorus(ringRadius: 22, pipeRadius: 0.4))
-            tube.geometry?.firstMaterial = m
-            tube.eulerAngles = v3(.pi / 2, 0, CGFloat(i) * 0.6)
-            tube.position = v3(-100, 4, -200)
-            _ = tube
-        }
-        let deck = SCNNode(geometry: SCNBox(width: 6, height: 0.6, length: 130, chamferRadius: 0))
-        deck.geometry?.firstMaterial = m
-        deck.position = v3(100, 3.5, -150)
-        scene.rootNode.addChildNode(deck)
-        for i in 0..<7 {
-            let rib = SCNNode(geometry: SCNBox(width: 0.4, height: 0.4, length: 24, chamferRadius: 0))
-            rib.geometry?.firstMaterial = m
-            rib.position = v3(100, 3.5 + 3.5, -150 + CGFloat(i - 3) * 18)
-            rib.eulerAngles.x = 0.7 * (i % 2 == 0 ? 1 : -1)
-            scene.rootNode.addChildNode(rib)
-        }
-    }
-
     // MARK: MRT
     func buildMRT() {
         let z: CGFloat = 240
@@ -528,7 +412,7 @@ final class World {
         beam.geometry?.firstMaterial = concrete
         beam.position = v3(0, 12.2, z)
         scene.rootNode.addChildNode(beam)
-        var x: CGFloat = -280
+        var x: CGFloat = -260
         while x <= 280 {
             let p = SCNNode(geometry: SCNBox(width: 2, height: 12, length: 2, chamferRadius: 0))
             p.geometry?.firstMaterial = concrete
@@ -571,18 +455,17 @@ final class World {
     // MARK: ERP gantries + speed cameras
     func buildGantries() {
         let spots: [(CGFloat, CGFloat)] = [(-60, -40), (60, -40), (-60, 100), (60, 100), (-180, 100), (180, 100)]
+        let toll = decal("ERP   •   $2.00",rgb(0.045,0.068,0.094),rgb(1,0.72,0.16),aspect:4.9,lit:0.8)
         for (x, z) in spots {
-            let m = solid(rgb(0.25, 0.3, 0.55))
+            let m = solid(rgb(0.19, 0.29, 0.37))
             let top = SCNNode(geometry: SCNBox(width: 2, height: 1.4, length: roadHalf * 2 + 4, chamferRadius: 0))
             top.geometry?.firstMaterial = m
             top.position = v3(x, 7, z)
             scene.rootNode.addChildNode(top)
-            let sign = solid(.black, emissive: rgb(1, 0.3, 0.2))
-            sign.emission.intensity = 1
-            let lamp = SCNNode(geometry: SCNBox(width: 0.5, height: 0.5, length: 2, chamferRadius: 0))
-            lamp.geometry?.firstMaterial = sign
-            lamp.position = v3(x - 1.2, 7, z)
-            scene.rootNode.addChildNode(lamp)
+            for side: CGFloat in [-1,1] {
+                let panel = scene.rootNode.part(SCNPlane(width:5.9,height:1.22),toll,x+side*1.01,7,z)
+                panel.eulerAngles.y = side * .pi/2
+            }
             for s: CGFloat in [-1, 1] {
                 let p = SCNNode(geometry: SCNBox(width: 1, height: 7, length: 1, chamferRadius: 0))
                 p.geometry?.firstMaterial = m
@@ -613,14 +496,14 @@ final class World {
             if abs(x - 240) < 12 || abs(x + 240) < 12 { continue }
             // outside the grid only
             if x > -250 && x < 250 && z > -300 && z < 255 { continue }
-            if blocked(x, z) { continue }
+            if blocked(x,z) || roadZs.contains(where:{ abs($0-z)<9 }) { continue }
             if Bool.random() { palm(x, z) } else { tree(x, z) }
         }
         for _ in 0..<60 {
             let x = CGFloat.random(in: -295...295), z = CGFloat.random(in: -295...(-100))
             if x > -150 && x < 150 { continue }
             if abs(x - 240) < 12 || abs(x + 240) < 12 { continue }
-            if blocked(x, z) { continue }
+            if blocked(x,z) || roadZs.contains(where:{ abs($0-z)<9 }) { continue }
             if x < -150 && x > -240 && z > -230 && z < -110 { continue }
             if x > 150 && x < 235 && z > -130 && z < -60 { continue }
             if x > 150 && x < 235 && z > -265 && z < -195 { continue }
